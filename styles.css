@@ -510,3 +510,16 @@ main{padding:4px 16px 30px}
 .modal-head .icon-btn,.receipt-remove{width:44px;height:44px}
 .text-btn{min-height:44px}
 .item-main .item-text>strong{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;line-height:1.13}
+
+/* Private family mode */
+.family-badge { height: 44px;min-width:44px;background:var(--lime,#d7fa38);border:0;border-radius:14px;font-size:20px;font-weight:800;color:#141813;margin-left:auto;margin-right:8px; }
+.family-badge[hidden] { display:none!important; }
+.family-settings .btn{width:100%;margin-top:8px}
+.family-form .family-error{margin:0;color:#9c1f23;font-weight:600;line-height:1.45}
+.family-form .family-error:empty{display:none}
+.family-optin{display:flex!important;align-items:flex-start;gap:12px;padding:12px;border-radius:16px;background:#ebf0d7;font-weight:600;line-height:1.5}
+.family-optin input{width:24px!important;height:24px!important;flex:0 0 24px;margin:2px 0!important;accent-color:#7aab0a}
+.family-member,.family-conflict{border-top:1px solid #d5d9c9;padding:12px 0;overflow-wrap:anywhere}
+.family-member{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.family-member .btn{min-width:90px}
+.family-form #familyCopyCode{font-family:monospace;font-size:12px}

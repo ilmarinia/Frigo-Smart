@@ -1,5 +1,5 @@
-const CACHE='frigo-smart-v1.5-20261231';
-const CORE=['./','./index.html','./styles.css?v=1.5','./core.js?v=1.5','./app.js?v=1.5','./manifest.webmanifest','./apple-touch-icon.png','./icon.svg','./icon-192.png','./icon-512.png','./zxing-browser-0.2.1.min.js','./ocr-tesseract-6.0.1.min.js','./ocr-worker-6.0.1.min.js','./ocr-core-lstm-6.0.0.wasm.js','./ita.traineddata.gz'];
+const CACHE='frigo-smart-v1.6-20261231';
+const CORE=['./','./index.html','./styles.css?v=1.6','./core.js?v=1.6','./app.js?v=1.6','./family.js?v=1.6','./family-core.js?v=1.6','./firebase-config.js?v=1.6','./firebase-app-13.5.1.js','./firebase-auth-13.5.1.js','./firebase-firestore-13.5.1.js','./manifest.webmanifest','./apple-touch-icon.png','./icon.svg','./icon-192.png','./icon-512.png','./zxing-browser-0.2.1.min.js','./ocr-tesseract-6.0.1.min.js','./ocr-worker-6.0.1.min.js','./ocr-core-lstm-6.0.0.wasm.js','./ita.traineddata.gz'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(CORE)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('frigo-smart-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',e=>{

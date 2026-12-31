@@ -106,7 +106,7 @@ function cleanState(s){
  if(!s||typeof s!=='object'||!Array.isArray(s.items))throw new Error('Backup non valido.');
  let ids=new Set;const items=s.items.slice(0,2000).map(x=>cleanItem(x,true)).filter(x=>{if(!x||ids.has(x.id))return false;ids.add(x.id);return true});
  const products={};for(const [k,v] of Object.entries(s.products||{}).slice(0,2000)){const p=cleanProduct(v);if(validBarcode(k)&&p)products[k]=p}
- const history=Array.isArray(s.history)?s.history.slice(0,500).map(h=>({date:validDate(h.date)?h.date:'',name:str(h.name,100),qty:Number(h.qty)>0?Number(h.qty):0,unit:normalizeUnit(h.unit),action:h.action==='discarded'?'discarded':'consumed'})).filter(h=>h.date&&h.name&&h.qty):[];
+ const history=Array.isArray(s.history)?s.history.slice(0,500).map(h=>({id:typeof h.id==='string'&&/^[\w-]{1,100}$/.test(h.id)?h.id:uid(),created:typeof h.created==='string'&&Number.isFinite(Date.parse(h.created))?h.created:h.date+'T12:00:00Z',date:validDate(h.date)?h.date:'',name:str(h.name,100),qty:Number(h.qty)>0?Number(h.qty):0,unit:normalizeUnit(h.unit),action:h.action==='discarded'?'discarded':'consumed'})).filter(h=>h.date&&h.name&&h.qty):[];
  let productLibrary=[];
  if(Array.isArray(s.productLibrary)){
   for(const p of s.productLibrary.slice(0,2000).map(cleanProfile).filter(Boolean).sort((a,b)=>a.lastUsed.localeCompare(b.lastUsed))){const old=productLibrary.find(x=>sameProfile(x,p));productLibrary=[p,...productLibrary.filter(x=>x.id!==p.id&&!sameProfile(x,p))]}
