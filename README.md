@@ -1,0 +1,16 @@
+# Frigo Smart v1.5
+
+Web app PWA mobile-first, in italiano, per inventario domestico: Frigo / Freezer / Dispensa.
+Edizione Light compatta: inventario più visibile, schede rapide con azione consumo e dettaglio, badge di scadenza indipendenti dalla categoria. palette off-white, nero, lime e categorie pastello; grafica vettoriale originale. Progettata per GitHub Pages su HTTPS, utilizzabile su iPhone dal menu Safari → Condividi → Aggiungi alla schermata Home.
+
+- Aggiunta con EAN/UPC da fotocamera (ZXing, senza affidarsi a BarcodeDetector) oppure da foto/cifre; lookup pubblico Open Food Facts facoltativo e cache locale.
+- Scadenza separata dal barcode. OCR locale Tesseract, candidati data italiana selezionabili e conferma manuale obbligatoria. Nessuna deduzione della scadenza dal codice commerciale.
+- Quantità frazionarie e unità (pz, g, kg, ml, L, confezioni), peso o volume facoltativo per confezione con totale calcolato, luogo, categoria, modifica, consumo o scarto parziale/totale, filtri indipendenti luogo e categoria, gruppi per tipologia e ordinamento per categoria/scadenza/nome/ultimi aggiunti, filtri per urgenza, storico aggregato.
+- Preavviso individuale e ora preferita, esportazione .ics con un evento e VALARM per alimento. Importazione e attivazione avvisi spettano all'utente in Calendario; non promette notifiche push offline o in background. Riesportare può creare doppioni a seconda dell'app calendario.
+- Memoria locale dei prodotti già salvati: ricerca per nome/marca/codice, recenti e reinserimento con quantità/unità/posizione/categoria precedenti, anche offline. Non riusa mai la data di scadenza. La memoria sopravvive a consumo/scarto e viene inclusa nel backup; migrazione delle versioni precedenti dai prodotti ancora in inventario e dallo storico.
+- Scontrini: foto JPEG compressa salvata localmente (limite cumulativo per immagini 1,25 MB), OCR locale e parsing indicativo con revisione obbligatoria di negozio/data/prezzi, inserimento manuale, associazione facoltativa alla memoria prodotti senza creare scorte. Storico acquisti e confronto prezzi normalizzati per kg/L/pz quando quantità esplicita. Le righe scontrino non determinano automaticamente la scadenza.
+- Backup/ripristino JSON privato. Nessun dato del dispositivo viene pubblicato con il codice. Nessuna sincronizzazione tra dispositivi in v1.5. Le categorie precedenti combinate sono conservate come “Da classificare” con dicitura precedente visibile; non si deduce la categoria dal luogo di conservazione.
+- Cache offline: dopo il primo caricamento online, il Service Worker conserva risorse e motori OCR/barcode. Solo il lookup Open Food Facts richiede connessione. Non caricare backup o foto nel repository.
+- Licenze: @zxing/browser 0.2.1 (MIT) e library (Apache 2.0), Tesseract.js 6.0.1 e core 6.0.0, dati OCR italiani (licenze incluse), Open Food Facts ODbL. I nomi e le categorie del catalogo sono dati Open Food Facts e restano nella cache locale dell'utente dopo la consultazione.
+
+Per testare in locale: python3 -m http.server 8898 dalla radice. La fotocamera richiede contesto sicuro (HTTPS o localhost). Il live su iPhone richiede permesso della fotocamera; da foto/manuale resta disponibile. Le date salvate sono promemoria, non valutazioni di sicurezza alimentare.

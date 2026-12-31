@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f4f3ee">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Frigo Smart">
+<meta name="description" content="L'inventario alimentare che ti aiuta a ridurre gli sprechi.">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="apple-touch-icon" href="./apple-touch-icon.png">
+<link rel="icon" href="./icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="./styles.css?v=1.5">
+<title>Frigo Smart</title>
+<script defer src="./core.js?v=1.5"></script>
+<script defer src="./app.js?v=1.5"></script>
+</head>
+<body>
+<header class="topbar"><a class="brand" href="./" aria-label="Frigo Smart"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M9 10.5h11.5v13A2.5 2.5 0 0 1 18 26H10a2.5 2.5 0 0 1-2.5-2.5V13a2.5 2.5 0 0 1 1.5-2.5Z"/><path d="M11 16h6M16.5 10c0-5.5 4-7.5 9.5-7.5 0 5.2-3.5 8.5-9.5 7.5Z"/></svg></span><span class="brand-name">frigo<span>smart</span><small>Meno sprechi. Più gusto.</small></span></a><button type="button" class="icon-btn" id="settingsBtn" aria-label="Impostazioni"><svg viewBox="0 0 24 24"><path d="M4 6h7m4 0h5M4 12h3m4 0h9M4 18h10m4 0h2"/><circle cx="13" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="16" cy="18" r="2"/></svg></button></header>
+<main id="main"></main>
+<nav class="dock" aria-label="Navigazione principale" id="dock">
+<button type="button" data-tab="inventory"><svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="3"/><path d="M4 10h16M8 6.5h2M8 14v3"/></svg><span>Inventario</span></button>
+<button type="button" id="navAdd" class="dock-add" aria-label="Aggiungi alimento"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span>Aggiungi</span></button>
+<button type="button" data-tab="expiry"><svg viewBox="0 0 24 24"><path d="M6 17h12l-1.6-2.5V9a4.4 4.4 0 0 0-8.8 0v5.5L6 17Zm4 3h4M12 3v2"/></svg><span>Scadenze</span></button>
+<button type="button" data-tab="receipts"><svg viewBox="0 0 24 24"><path d="M5 3l2 2 2-2 3 2 3-2 2 2 2-2v18l-2-2-2 2-3-2-3 2-2-2-2 2V3Z M9 9h6m-6 4h6m-6 4h3"/></svg><span>Spese</span></button></nav>
+<dialog id="modal" aria-labelledby="modalHeading"><div class="modal-head"><div><span class="eyebrow" id="modalKicker">FRIGO SMART</span><h2 id="modalHeading"></h2></div><button id="modalClose" class="icon-btn" type="button" aria-label="Chiudi"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div><div id="modalBody" class="modal-body"></div></dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+<input type="file" id="backupFile" accept=".json,application/json" hidden>
+</body></html>
