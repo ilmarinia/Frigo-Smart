@@ -12,6 +12,16 @@ function dayDiff(a,b){if(!validDate(a)||!validDate(b))return null;const p=k=>Dat
 function formatDate(key){return validDate(key)?new Intl.DateTimeFormat('it-IT',{day:'numeric',month:'short',year:'numeric'}).format(dateObj(key)):''}
 function daysText(days){if(days===null)return 'Senza data';if(days<0)return 'Da '+Math.abs(days)+' g';if(days===0)return 'Oggi';if(days===1)return 'Domani';return 'Tra '+days+' g'}
 function bucket(expiry,today,soon=3){let n=dayDiff(expiry,today);return n===null?'none':n<0?'expired':n===0?'today':n<=soon?'soon':'later'}
+// The circle visualizes time since registration, never shelf life or food safety.
+function expiryProgress(item,today,soon=3){
+ const remaining=dayDiff(item?.expiry,today);if(remaining===null)return null;
+ const stage=remaining<=0?'red':remaining<=soon?'amber':'white';let start='';
+ const value=item?.created;if(validDate(value))start=value;
+ else if(typeof value==='string'&&/^\d{4}-\d{2}-\d{2}T/.test(value)&&validDate(value.slice(0,10))&&Number.isFinite(Date.parse(value))){const d=new Date(value);if(!isNaN(d.getTime()))start=dateKey(d)}
+ const total=dayDiff(item.expiry,start),age=dayDiff(today,start);
+ const ratio=total!==null&&total>0&&age!==null&&age>=0?Math.max(0,Math.min(1,remaining/total)):null;
+ return {remaining,ratio,stage};
+}
 function normalizeBarcode(s){return String(s||'').trim().replace(/[\s-]/g,'')}
 function validBarcode(s){s=normalizeBarcode(s);if(!/^(\d{8}|\d{12}|\d{13}|\d{14})$/.test(s))return false;let total=0;for(let i=s.length-2,j=0;i>=0;i--,j++)total+=Number(s[i])*(j%2?1:3);return(10-total%10)%10===Number(s.at(-1))}
 function dateCandidates(raw,today=dateKey(new Date()),expiryMode=false){
@@ -49,7 +59,49 @@ function dateCandidates(raw,today=dateKey(new Date()),expiryMode=false){
  if(expiryMode)for(const m of fixed.matchAll(/\b(?:fine|end(?: of)?)\s*(\d{1,2})\s*[./-]\s*(20\d{2}|\d{2})(?!\d)/g)){const year=Number(m[2])<100?2000+Number(m[2]):Number(m[2]),month=Number(m[1]);if(month>=1&&month<=12)add(year,month,new Date(year,month,0).getDate(),m.index,m[0],true)}
  return [...out.values()].sort((a,b)=>b.score-a.score||a.date.localeCompare(b.date)).slice(0,12)
 }
-function categoryFromTags(tags){const s=String(tags||'').toLowerCase();
+// Expiry-only parser: partial dates remain partial; never turn a lot or production time into expiry.
+function expiryCandidates(raw,today=dateKey(new Date())){
+ const text=String(raw||'').replace(/\r/g,'').replace(/[‐–—−]/g,'-').replace(/\bB\s*\.\s*B\s*\.?/gi,' BBE ').replace(/\bB\s*B\s*E\b/gi,'BBE').replace(/\bT\s*\.\s*M\s*\.\s*C\s*\.?/gi,' TMC ');
+ const lines=text.split('\n'),out=new Map;
+ const eLabel=/\b(?:scad(?:enza)?|exp(?:iry)?|ddm|mhd|dlc|bbe|bb|tmc|entro|preferib\w*|best\s*before|use\s*by)\b/i;
+ const pLabel=/\b(?:conf(?:ezionato|ezionamento)?\.?|prodott[oa](?:\s*il)?|produz\w*|mfg|pack(?:ed)?|manufactur\w*)\s*[:.]?\s*/i;
+ const lot=/\b(?:lotto|lot|batch|l\.)\s*[:.]?\s*/i;
+ const set=(k,v)=>{if(!out.has(k)||out.get(k).score<v.score)out.set(k,v)};
+ const mon=months.map(a=>a+'|'+a.slice(0,3)+'\\.?').join('|')+'|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec';
+ for(let i=0;i<lines.length;i++){
+   const prior=lines[i-1]||'';let line=lines[i];const standaloneOther=/^\s*(?:lotto|lot|batch|l\.|conf(?:ezionato|ezionamento)?\.?|mfg|produzione|prodotto(?: il)?)\s*[:.]?\s*$/i.test(prior);if(standaloneOther&&!eLabel.test(line)&&/^\s*[0-9oOIl|]/.test(line))continue;const standaloneExpiry=/^\s*(?:bbe|bb|ddm|mhd|tmc|exp(?:iry)?|scad(?:enza)?)\s*[:.]?\s*$/i.test(prior);if(standaloneExpiry&&/^\s*[0-9]/.test(line))line=prior.trim()+' '+line;
+   const full=dateCandidates(line,today,true), label=eLabel.test(line)||(!pLabel.test(line)&&eLabel.test(prior));
+   for(const c of full){
+     const idx=line.toLowerCase().indexOf(c.source.toLowerCase());const before=idx<0?line:line.slice(0,idx);
+     if(pLabel.test(before)&&(!eLabel.test(before)||before.search(pLabel)>before.search(eLabel)))continue;
+     // Lot with no explicit separators is not a date. A separated full date following a distinct lot may still be expiry.
+     if(c.implicit&&!label&&lot.test(line))continue;
+     if(c.context==='other'&&!/[./-]/.test(c.source)&&!label)continue;
+     if(!label&&Math.abs(dayDiff(c.date,today))>3650)continue;let score=c.score+(label?6:0);
+     if(pLabel.test(line)&&idx>=0&&line.search(pLabel)>idx)score+=4;
+     if(c.context==='other'&&/[./-]/.test(c.source))score=Math.max(2,score);
+     set(c.date,{...c,score,precision:'day'});
+   }
+   if(full.length||pLabel.test(line))continue;
+   const cleaned=line.trim();
+   // Month/year: explicit four-digit year with slash/dot or expiry label + two-digit year.
+   for(const m of cleaned.matchAll(/(?<![\d/.-])(\d{1,2})\s*[/.-]\s*(20\d{2})(?![\d/.-])/g)){
+      const mo=+m[1],y=+m[2];if(mo<1||mo>12||lot.test(cleaned)&&!label)continue;
+      const key=y+'-'+pad(mo);set('month:'+key,{precision:'month',partial:key,month:mo,year:y,source:m[0],score:label?10:4})
+   }
+   if(label){for(const m of cleaned.matchAll(/\b(?:bbe|bb|ddm|mhd|tmc|exp(?:iry)?)\s*[:.]*\s*(\d{1,2})\s+[ .-]*(\d{2})(?!\d)/gi)){const mo=+m[1],y=2000+ +m[2];if(mo<1||mo>12)continue;const key=y+'-'+pad(mo);set('month:'+key,{precision:'month',partial:key,month:mo,year:y,source:m[0],score:10})}}
+   for(const m of cleaned.toLowerCase().matchAll(new RegExp('(?<!\\d)(\\d{1,2})\\s*('+mon+')(?![a-z0-9])','g'))){
+     const d=+m[1], eng=['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'];let mi=months.findIndex(n=>n===m[2]||n.slice(0,3)===m[2].replace('.',''));if(mi<0)mi=eng.indexOf(m[2].replace('.',''));if(mi<0||d<1||d>new Date(2024,mi+1,0).getDate())continue;
+     const key=pad(mi+1)+'-'+pad(d);set('year:'+key,{precision:'year-missing',partial:key,month:mi+1,day:d,source:m[0],score:label?10:3})
+   }
+ }
+ // Native text scanners may put printed day and month on successive lines.
+ for(let i=0;i<lines.length-1;i++){const a=lines[i].trim(),b=lines[i+1].trim().toLowerCase();if(!/^\d{1,2}$/.test(a)||!new RegExp('^(?:'+mon+')$').test(b))continue;const d=+a,eng=['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'];let mi=months.findIndex(n=>n===b||n.slice(0,3)===b.replace('.',''));if(mi<0)mi=eng.indexOf(b.replace('.',''));if(mi>=0&&d>=1&&d<=new Date(2024,mi+1,0).getDate()){const key=pad(mi+1)+'-'+pad(d);set('year:'+key,{precision:'year-missing',partial:key,month:mi+1,day:d,source:a+' '+b,score:3})}}
+ return [...out.values()].sort((a,b)=>b.score-a.score).slice(0,12)
+}
+function categoryFromTags(tags){const s=String(tags||'').toLowerCase().replace(/(?:[a-z]+-)*based-foods-and-beverages/g,'').replace(/plant-based-foods-and-beverages/g,'');
+ // Prefer specific taxonomy leaves; umbrella "plant-based-foods-and-beverages" is not a drink.
+ if(/(?:tomato[- ](?:pulps?|passatas?|purees?|paste|sauces?)|canned[- ]tomatoes|passata|polpa di pomodoro|polpa pomodoro|pelati|concentrato di pomodoro)/i.test(s))return 'Conserve e condimenti';
  // Suggest a food category from product metadata only, never from storage.
  if(/(?:^|[\s:,-])(?:fish|seafood|salmon|tuna|shellfish|pesce|salmone|tonno)(?:s)?(?:$|[\s,;-])/.test(s))return 'Pesce';
  if(/(?:^|[\s:,-])(?:cold-cuts|charcuterie|ham|salami|prosciutto|salumi|deli|ready-meals|prepared-meals)(?:$|[\s,;-])/.test(s))return 'Salumi e gastronomia';
@@ -89,6 +141,22 @@ function reusableProduct(list,code){return list.find(p=>p.barcode&&p.barcode===n
 function cleanItem(v,keepId=false){if(!v||typeof v!=='object')return null;const name=str(v.name,100);if(!name)return null;const expiry=validDate(v.expiry)?v.expiry:'';const count=Number(v.qty);if(!Number.isFinite(count)||count<.001||count>99999)return null;const unit=normalizeUnit(v.unit);const lim=Number(v.remindDays);return {id:keepId&&typeof v.id==='string'&&/^[\w-]{1,100}$/.test(v.id)?v.id:uid(),name,brand:str(v.brand,80),barcode:validBarcode(v.barcode)?normalizeBarcode(v.barcode):'',...normalizeCategory(v.category,v.categoryLegacy),location:locations.includes(v.location)?v.location:'Frigo',expiry,expiryType:v.expiryType==='best-before'?'best-before':'use-by',qty:quantity(count),unit,...cleanPack(v,unit),remindDays:Number.isFinite(lim)?Math.max(0,Math.min(30,Math.floor(lim))):2,note:str(v.note,500),created:typeof v.created==='string'&&v.created.length<60?v.created:new Date().toISOString(),calendarExported: v.calendarExported===true};}
 const defaults={soonDays:3,remindDays:2,remindTime:'09:00',inventorySort:'category'};
 function cleanSettings(x){x=x||{};return{soonDays:[1,2,3,5,7].includes(Number(x.soonDays))?Number(x.soonDays):3,remindDays:Number.isInteger(Number(x.remindDays))&&Number(x.remindDays)>=0&&Number(x.remindDays)<=30?Number(x.remindDays):2,remindTime:/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(x.remindTime||'')?x.remindTime:'09:00',inventorySort:inventorySorts.includes(x.inventorySort)?x.inventorySort:'category'}}
+function offSuggestion(p){
+ const name=String(p?.product_name_it||p?.product_name||''),tags=Array.isArray(p?.categories_tags)?p.categories_tags.map(x=>String(x).toLowerCase()):[],taxonomy=tags.join(' '),combined=taxonomy+' '+name.toLowerCase();
+ const category=categoryFromTags(combined);let location='',reason='';
+ if(/\b(?:frozen|surgelat\w*|congelat\w*)\b/.test(combined)){location='Freezer';reason='Prodotto indicato come congelato.'}
+ else if(/tomato-(?:pulps?|passatas?|purees?|paste)|(?:canned|tinned)-|polpa(?: di)? pomodoro|pelati|passata di pomodoro|concentrato di pomodoro|\buht\b|long-life-milks|dried-pastas?|dry-pastas?|pasta secca|canned-foods|canned-products|shelf-stable/.test(combined)){location='Dispensa';reason='Confezione chiusa; dopo l’apertura controlla le istruzioni.'}
+ else if(/\b(?:fresh-milks|fresh-yogurts|yogurts?|kefirs?|fresh-meats?|fresh-fishes?|fresh-fish|refrigerated|chilled|latte fresco|yogurt|kefir)\b/.test(combined)){location='Frigo';reason='Da verificare sulla confezione.'}
+ const qtext=String(p?.quantity||'').toLowerCase().replace(/,/g,'.').replace(/[×✕]/g,'x');
+ const normalize=(v,u)=>{const unit=u==='gr'?'g':u==='cl'?'ml':u;const amount=Number(v)*(u==='cl'?10:1);return Number.isFinite(amount)&&amount>0&&amount<=99999&&['g','kg','ml','l'].includes(unit)?{packSize:quantity(amount),packUnit:unit}:null};
+ let pack=null,qty=1,match;
+ if((match=qtext.match(/(\d+(?:\.\d+)?)\s*(kg|gr|g|ml|cl|l)\s*x\s*(\d{1,3})\b/i))){pack=normalize(match[1],match[2]);qty=+match[3]}
+ else if((match=qtext.match(/\b(\d{1,3})\s*x\s*(\d+(?:\.\d+)?)\s*(kg|gr|g|ml|cl|l)\b/i))){qty=+match[1];pack=normalize(match[2],match[3])}
+ else if((match=qtext.match(/\b(\d+(?:\.\d+)?)\s*(kg|gr|g|ml|cl|l)\b/i)))pack=normalize(match[1],match[2]);
+ else if(p?.product_quantity!=null&&p?.product_quantity_unit)pack=normalize(p.product_quantity,String(p.product_quantity_unit).toLowerCase());
+ if(!pack||qty<1||qty>999){pack=null;qty=1}
+ return {name,brand:String(p?.brands||''),category,location,reason,qty,unit:'pz',...(pack||{packSize:0,packUnit:'g'}),quantitySource:pack?'Quantità da catalogo pubblico: verifica la confezione.':''}
+}
 function cleanProduct(p){const name=str(p&&p.name,100);return name?{name,brand:str(p.brand,80),...normalizeCategory(p.category,p.categoryLegacy),source:p.source==='Open Food Facts'?'Open Food Facts':'locale'}:null}
 const money=v=>new Intl.NumberFormat('it-IT',{style:'currency',currency:'EUR'}).format(Number(v)/100);
 function parseMoney(v){let raw=String(v??'').trim().replace(/€|EUR|\s/gi,'');if(!raw)return null;if(/^\d{1,3}(?:\.\d{3})+,\d{2}$/.test(raw))raw=raw.replace(/\./g,'');if(!/^\d+(?:[,.]\d{1,2})?$/.test(raw))return null;const n=Math.round(Number(raw.replace(',','.'))*100);return Number.isSafeInteger(n)&&n>=0&&n<=100000000?n:null}
@@ -129,7 +197,7 @@ function priceGroups(receipts,library){const groups=new Map;for(const r of recei
 }
 function cleanState(s){
  if(!s||typeof s!=='object'||!Array.isArray(s.items))throw new Error('Backup non valido.');
- let ids=new Set;const items=s.items.slice(0,2000).map(x=>cleanItem(x,true)).filter(x=>{if(!x||ids.has(x.id))return false;ids.add(x.id);return true});
+ let ids=new Set;const items=s.items.slice(0,2000).map(x=>cleanItem(x&&typeof x==='object'&&typeof x.created!=='string'?{...x,created:''}:x,true)).filter(x=>{if(!x||ids.has(x.id))return false;ids.add(x.id);return true});
  const products={};for(const [k,v] of Object.entries(s.products||{}).slice(0,2000)){const p=cleanProduct(v);if(validBarcode(k)&&p)products[k]=p}
  const history=Array.isArray(s.history)?s.history.slice(0,500).map(h=>({id:typeof h.id==='string'&&/^[\w-]{1,100}$/.test(h.id)?h.id:uid(),created:typeof h.created==='string'&&Number.isFinite(Date.parse(h.created))?h.created:h.date+'T12:00:00Z',date:validDate(h.date)?h.date:'',name:str(h.name,100),qty:Number(h.qty)>0?Number(h.qty):0,unit:normalizeUnit(h.unit),action:h.action==='discarded'?'discarded':'consumed'})).filter(h=>h.date&&h.name&&h.qty):[];
  let productLibrary=[];
@@ -147,10 +215,16 @@ function cleanState(s){
  }
  const receipts=Array.isArray(s.receipts)?s.receipts.slice(0,500).map(cleanReceipt).filter(Boolean):[];return{schema:3,items,products,productLibrary,receipts,settings:cleanSettings(s.settings),history}
 }
-function reminderDate(item,today=dateKey(new Date())){if(!validDate(item.expiry)||dayDiff(item.expiry,today)<0)return null;let target=addDays(item.expiry,-item.remindDays);return dayDiff(target,today)<0?today:target}
+// A compatible note marker deliberately leaves expiry empty on older clients.
+const estimatePattern=/Consumo consigliato \(stima, non scadenza\): (\d{4}-\d{2}-\d{2}) · carote intere in frigo · data confermata (\d{4}-\d{2}-\d{2})/;
+function carrotEligible(item){return !item.expiry&&item.location==='Frigo'&&item.category==='Verdura'&&/^(?:carota|carote)(?:\s+(?:fresche|fresca|intere|intera|bio|biologiche|biologica|italiane|italiana))*$/i.test(String(item.name||'').trim())}
+function suggestedConsumption(item){if(!carrotEligible(item))return null;const m=String(item.note||'').match(estimatePattern);if(!m||!validDate(m[1])||!validDate(m[2])||addDays(m[2],7)!==m[1])return null;return m[1]}
+function clearEstimate(note){return String(note||'').replace(estimatePattern,'').replace(/^\s*·\s*|\s*·\s*$/g,'').trim()}
+function carrotEstimate(item,date,today=dateKey(new Date())){if(!carrotEligible(item)||!validDate(date)||dayDiff(date,today)>0)return null;return {date:addDays(date,7),note:'Consumo consigliato (stima, non scadenza): '+addDays(date,7)+' · carote intere in frigo · data confermata '+date}}
+function reminderDate(item,today=dateKey(new Date())){const estimated=suggestedConsumption(item),date=item.expiry||estimated;if(!validDate(date)||dayDiff(date,today)<0)return null;let target=estimated?date:addDays(date,-item.remindDays);return dayDiff(target,today)<0?today:target}
 function escICS(v){return String(v||'').replace(/\\/g,'\\\\').replace(/\r?\n/g,'\\n').replace(/;/g,'\\;').replace(/,/g,'\\,')}
 function utcStamp(d){return d.toISOString().replace(/[-:]/g,'').replace(/\.\d{3}Z$/,'Z')}
 function foldICS(s){const enc=new TextEncoder;let lines=[],line='';for(const ch of s){if(enc.encode(line+ch).length>75){lines.push(line);line=' '+ch}else line+=ch}lines.push(line);return lines.join('\r\n')}
-function calendarICS(items,today=dateKey(new Date()),settings=defaults){const now=new Date;let lines=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Frigo Smart//Promemoria alimenti//IT','CALSCALE:GREGORIAN','METHOD:PUBLISH'];for(const item of items){const key=reminderDate(item,today);if(!key)continue;const dt=dateObj(key);let [h,m]=settings.remindTime.split(':').map(Number);dt.setHours(h,m,0,0);if(key===today&&dt<=now)dt.setTime(now.getTime()+5*60000);const end=new Date(dt.getTime()+15*60000);lines.push('BEGIN:VEVENT','UID:'+item.id+'-'+item.expiry+'@frigosmart.local','DTSTAMP:'+utcStamp(now),'DTSTART:'+utcStamp(dt),'DTEND:'+utcStamp(end),'SUMMARY:'+escICS('Frigo Smart · '+item.name),'DESCRIPTION:'+escICS('Controlla '+item.name+' ('+item.qty+' '+item.unit+') · '+item.location+' · data in etichetta '+formatDate(item.expiry)+'. Verifica lo stato del prodotto.'),'BEGIN:VALARM','TRIGGER:-PT0M','ACTION:DISPLAY','DESCRIPTION:'+escICS('Da controllare: '+item.name),'END:VALARM','END:VEVENT')}lines.push('END:VCALENDAR');return lines.map(foldICS).join('\r\n')+'\r\n'}
-g.FrigoCore={locations,categories,defaults,dateKey,validDate,dateObj,addDays,dayDiff,formatDate,daysText,bucket,normalizeBarcode,validBarcode,dateCandidates,categoryFromTags,cleanItem,cleanState,cleanSettings,cleanProduct,reminderDate,calendarICS,uid,normalizeCategory,sortInventory,inventorySorts,units,packUnits,quantity,unitLabel,qtyLabel,cleanPack,adjustDefault,normalizedName,cleanProfile,rememberProduct,searchProfiles,reusableProduct,money,parseMoney,parseReceiptText,cleanReceiptLine,cleanReceipt,receiptSum,unitCost,priceGroups};
+function calendarICS(items,today=dateKey(new Date()),settings=defaults){const now=new Date;let lines=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Frigo Smart//Promemoria alimenti//IT','CALSCALE:GREGORIAN','METHOD:PUBLISH'];for(const item of items){const key=reminderDate(item,today);if(!key)continue;const dt=dateObj(key);let [h,m]=settings.remindTime.split(':').map(Number);dt.setHours(h,m,0,0);if(key===today&&dt<=now)dt.setTime(now.getTime()+5*60000);const end=new Date(dt.getTime()+15*60000);lines.push('BEGIN:VEVENT','UID:'+item.id+'-'+(item.expiry||suggestedConsumption(item))+'@frigosmart.local','DTSTAMP:'+utcStamp(now),'DTSTART:'+utcStamp(dt),'DTEND:'+utcStamp(end),'SUMMARY:'+escICS('Frigo Smart · '+item.name),'DESCRIPTION:'+escICS('Controlla '+item.name+' ('+item.qty+' '+item.unit+') · '+item.location+(suggestedConsumption(item)?' · consumo consigliato '+formatDate(suggestedConsumption(item))+' (stima, non scadenza né garanzia di sicurezza).':' · data in etichetta '+formatDate(item.expiry)+'.')+' Verifica lo stato del prodotto.'),'BEGIN:VALARM','TRIGGER:-PT0M','ACTION:DISPLAY','DESCRIPTION:'+escICS('Da controllare: '+item.name),'END:VALARM','END:VEVENT')}lines.push('END:VCALENDAR');return lines.map(foldICS).join('\r\n')+'\r\n'}
+g.FrigoCore={locations,categories,defaults,dateKey,validDate,dateObj,addDays,dayDiff,formatDate,daysText,bucket,expiryProgress,normalizeBarcode,validBarcode,dateCandidates,expiryCandidates,categoryFromTags,offSuggestion,cleanItem,cleanState,cleanSettings,cleanProduct,reminderDate,calendarICS,carrotEligible,suggestedConsumption,clearEstimate,carrotEstimate,uid,normalizeCategory,sortInventory,inventorySorts,units,packUnits,quantity,unitLabel,qtyLabel,cleanPack,adjustDefault,normalizedName,cleanProfile,rememberProduct,searchProfiles,reusableProduct,money,parseMoney,parseReceiptText,cleanReceiptLine,cleanReceipt,receiptSum,unitCost,priceGroups};
 })(typeof globalThis!=='undefined'?globalThis:window);
