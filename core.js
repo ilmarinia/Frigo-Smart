@@ -14,14 +14,39 @@ function daysText(days){if(days===null)return 'Senza data';if(days<0)return 'Da 
 function bucket(expiry,today,soon=3){let n=dayDiff(expiry,today);return n===null?'none':n<0?'expired':n===0?'today':n<=soon?'soon':'later'}
 function normalizeBarcode(s){return String(s||'').trim().replace(/[\s-]/g,'')}
 function validBarcode(s){s=normalizeBarcode(s);if(!/^(\d{8}|\d{12}|\d{13}|\d{14})$/.test(s))return false;let total=0;for(let i=s.length-2,j=0;i>=0;i--,j++)total+=Number(s[i])*(j%2?1:3);return(10-total%10)%10===Number(s.at(-1))}
-function dateCandidates(raw,today=dateKey(new Date())){const text=String(raw||'').toLowerCase().replace(/(\d)[oO](?=\d)/g,'$10').replace(/\r/g,'');const out=new Map;
- function add(y,m,d,index,whole,implicit=false){y=Number(y);m=Number(m);d=Number(d);if(y<100)y+=2000;let key=y+'-'+pad(m)+'-'+pad(d);if(!validDate(key))return;let context=text.slice(Math.max(0,index-28),index+whole.length+15);let score=0;if(/scad|entro|preferib|exp|best before|use by|t\.m\.c/.test(context))score+=3;if(/prodott[oa] il|produz|mfg|lotto/.test(context))score-=2;if(implicit)score-=1;if(!out.has(key)||out.get(key).score<score)out.set(key,{date:key,score,implicit,source:whole})}
- for(const m of text.matchAll(/\b(20\d{2})[\s\/.\-](\d{1,2})[\s\/.\-](\d{1,2})\b/g))add(m[1],m[2],m[3],m.index,m[0]);
- for(const m of text.matchAll(/\b(\d{1,2})[\s\/.\-](\d{1,2})[\s\/.\-](20\d{2}|\d{2})\b/g))add(m[3],m[2],m[1],m.index,m[0]);
- const mon=months.map(a=>a+'|'+a.slice(0,3)+'\\.?').join('|');
- for(const m of text.matchAll(new RegExp('\\b(\\d{1,2})\\s+('+mon+')\\s+(20\\d{2}|\\d{2})\\b','g'))){const idx=months.findIndex(n=>n.startsWith(m[2].replace('.','')));if(idx>=0)add(m[3],idx+1,m[1],m.index,m[0])}
- // Six digits without separators are too ambiguous unless explicitly labelled as expiry.
- for(const m of text.matchAll(/\b(?:scad(?:enza)?\.?|exp\.?)\s*[:=]?\s*(\d{2})(\d{2})(\d{2})\b/g))add(m[3],m[2],m[1],m.index,m[0]);
+function dateCandidates(raw,today=dateKey(new Date()),expiryMode=false){
+ const text=String(raw||'').toLowerCase().replace(/\r/g,'').replace(/[０-９]/g,x=>String(x.charCodeAt(0)-65296)).replace(/[–—−]/g,'-').replace(/[,·•]/g,'.');
+ const out=new Map, positive=/\b(?:scad(?:enza|ere)?|exp(?:iry|iration)?|ddm|dlc|mhd|bb(?:e)?|best\s*before|use\s*by|entro|preferibilmente|t\s*\.?\s*m\s*\.?\s*c|da\s*consumarsi)\b/g,negative=/\b(?:prodott[oa](?:\s*il)?|produz(?:ione)?|mfg|manufactur(?:ed|ing)|pack(?:ed)?|confezionat[oa]|lotto|lot)\b/g;
+ function add(y,m,d,index,whole,implicit=false,corrected=false){
+   y=Number(y);m=Number(m);d=Number(d);if(y<100)y+=2000;const key=y+'-'+pad(m)+'-'+pad(d);if(!validDate(key))return;
+   const lineStart=text.lastIndexOf('\n',index-1)+1, before=text.slice(Math.max(lineStart,index-65),index), prior=text.slice(Math.max(0,lineStart-45),lineStart);
+   const p=[...before.matchAll(positive)].at(-1),n=[...before.matchAll(negative)].at(-1);
+   const context= p&&(!n||p.index>n.index)?'expiry':n?'other':(!before.trim()&&[...prior.matchAll(positive)].length&&!([...prior.matchAll(negative)].length))?'expiry':'unknown';
+   let score=context==='expiry'?8:context==='other'?-4:1;
+   if(implicit)score-=3;if(corrected)score-=2;
+   const days=dayDiff(key,today);if(days!=null&&Math.abs(days)>3650)score-=2;
+   const item={date:key,score,implicit,corrected,context,source:whole};
+   if(!out.has(key)||out.get(key).score<score)out.set(key,item)
+ }
+ // Correct common dot-matrix OCR ambiguities only inside date-like tokens, never prose.
+ const fixed=text.replace(/(?<![a-z0-9])[0-9oil|]{1,4}(?:\s*[./-]\s*[0-9oil|]{1,4}){2}(?![a-z0-9])/g,x=>x.replace(/[o]/g,'0').replace(/[il|]/g,'1'));
+ for(const m of fixed.matchAll(/(?<!\d)(20\d{2})\s*[./-]\s*(\d{1,2})\s*[./-]\s*(\d{1,2})(?!\d)/g))add(m[1],m[2],m[3],m.index,m[0],false,text.slice(m.index,m.index+m[0].length)!==m[0]);
+ for(const m of fixed.matchAll(/(?<!\d)(\d{1,2})\s*[./-]\s*(\d{1,2})\s*[./-]\s*(20\d{2}|\d{2})(?!\d)/g))add(m[3],m[2],m[1],m.index,m[0],false,text.slice(m.index,m.index+m[0].length)!==m[0]);
+ // Some printers separate digits using spaces only.
+ for(const m of fixed.matchAll(/(?<!\d)(\d{1,2})[ \t]+(\d{1,2})[ \t]+(20\d{2}|\d{2})(?!\d)/g))add(m[3],m[2],m[1],m.index,m[0],true);
+ const eng=['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'];
+ for(const m of fixed.matchAll(/(?<!\d)(\d{1,2})[ .\/-]*([a-z]{3,9})[ .\/-]*(20\d{2}|\d{2})(?!\d)/g)){const mon=months.findIndex(n=>n===m[2]||n.slice(0,3)===m[2]);const idx=mon>=0?mon:eng.indexOf(m[2].slice(0,3));if(idx>=0)add(m[3],idx+1,m[1],m.index,m[0])}
+ {
+ // Compact dates may be batch numbers: suggest only on an expiry-labelled line or isolated crop.
+ for(const m of fixed.matchAll(/(?<![a-z0-9])(\d{6}|\d{8})(?![a-z0-9])/g)){
+   const line=text.slice(text.lastIndexOf('\n',m.index-1)+1,text.indexOf('\n',m.index)<0?text.length:text.indexOf('\n',m.index));
+   const labelled=[...line.matchAll(positive)].length>0, isolated=line.trim()===m[0];if(!labelled&&(!expiryMode||!isolated))continue;
+   const n=m[0];if(n.length===8&&n.startsWith('20'))add(n.slice(0,4),n.slice(4,6),n.slice(6),m.index,n,true);
+   add(n.slice(4),n.slice(2,4),n.slice(0,2),m.index,n,true)
+ }
+ }
+ // A month-only date must explicitly say "fine" / "end"; otherwise no invented day.
+ if(expiryMode)for(const m of fixed.matchAll(/\b(?:fine|end(?: of)?)\s*(\d{1,2})\s*[./-]\s*(20\d{2}|\d{2})(?!\d)/g)){const year=Number(m[2])<100?2000+Number(m[2]):Number(m[2]),month=Number(m[1]);if(month>=1&&month<=12)add(year,month,new Date(year,month,0).getDate(),m.index,m[0],true)}
  return [...out.values()].sort((a,b)=>b.score-a.score||a.date.localeCompare(b.date)).slice(0,12)
 }
 function categoryFromTags(tags){const s=String(tags||'').toLowerCase();
